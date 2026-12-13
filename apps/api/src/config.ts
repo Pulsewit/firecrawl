@@ -162,6 +162,9 @@ const configSchema = z.object({
 
   // External Services
   PLAYWRIGHT_MICROSERVICE_URL: z.string().optional(),
+  // Sent as "Authorization: Bearer" to the playwright service, which requires it
+  // (INTERNAL_WORKER_TOKEN there).
+  PLAYWRIGHT_MICROSERVICE_TOKEN: z.string().optional(),
   HTML_TO_MARKDOWN_SERVICE_URL: z.string().optional(),
   SMART_SCRAPE_API_URL: z.string().optional(),
 
