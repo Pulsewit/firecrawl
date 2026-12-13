@@ -225,6 +225,11 @@ async function scrape(req, browser) {
 const app = express();
 app.use(express.json({ limit: "2mb" }));
 const requireToken = requireInternalToken(() => INTERNAL_WORKER_TOKEN);
+function tokenFingerprint() {
+  return INTERNAL_WORKER_TOKEN
+    ? require("crypto").createHash("sha256").update(INTERNAL_WORKER_TOKEN).digest("hex").slice(0, 8)
+    : null;
+}
 
 app.get("/health", (_req, res) =>
   res.json({
@@ -235,9 +240,7 @@ app.get("/health", (_req, res) =>
     operationsSinceRestart,
     browserRunning: Boolean(browserPromise),
     // Non-reversible fingerprint so callers' secrets can be compared without revealing them.
-    tokenFp: INTERNAL_WORKER_TOKEN
-      ? require("crypto").createHash("sha256").update(INTERNAL_WORKER_TOKEN).digest("hex").slice(0, 8)
-      : null,
+    tokenFp: tokenFingerprint(),
   }),
 );
 app.get("/", (_req, res) => res.json({ ok: true, service: "playwright-stealth" }));
@@ -591,7 +594,7 @@ if (require.main === module) {
   app.listen(PORT, "0.0.0.0", () => {
     // eslint-disable-next-line no-console
     console.log(
-      `[playwright-stealth] listening on :${PORT} (BLOCK_MEDIA=${BLOCK_MEDIA}, PROXY=${PROXY_SERVER ? "on" : "off"}, ENABLE_GOOGLE_SERP=${ENABLE_GOOGLE_SERP}, SERP_PROXY=${ENABLE_SERP_PROXY ? "webshare" : "none"})`,
+      `[playwright-stealth] listening on :${PORT} (BLOCK_MEDIA=${BLOCK_MEDIA}, PROXY=${PROXY_SERVER ? "on" : "off"}, ENABLE_GOOGLE_SERP=${ENABLE_GOOGLE_SERP}, SERP_PROXY=${ENABLE_SERP_PROXY ? "webshare" : "none"}, tokenFp=${tokenFingerprint()})`,
     );
   });
   process.on("SIGTERM", shutdown);
