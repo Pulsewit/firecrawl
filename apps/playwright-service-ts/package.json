@@ -5,7 +5,8 @@
   "description": "Drop-in replacement for mendableai/playwright-service-ts that uses puppeteer-extra + stealth plugin to defeat basic bot detection (Cloudflare lite, navigator.webdriver, WebGL/Canvas/Plugin fingerprints).",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test server.test.cjs"
   },
   "dependencies": {
     "express": "^4.19.2",

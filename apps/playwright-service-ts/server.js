@@ -23,6 +23,7 @@ const express = require("express");
 const puppeteer = require("puppeteer-extra");
 const StealthPlugin = require("puppeteer-extra-plugin-stealth");
 const cheerio = require("cheerio");
+const { requireInternalToken, checkPublicUrl } = require("./request-guard.cjs");
 
 puppeteer.use(StealthPlugin());
 
@@ -36,8 +37,8 @@ const INTERNAL_WORKER_TOKEN = process.env.INTERNAL_WORKER_TOKEN || "";
 const ENABLE_GOOGLE_SERP = String(process.env.ENABLE_GOOGLE_SERP || "false").toLowerCase() === "true";
 
 // Webshare proxy rotation for SERP fetching
-const WEBSHARE_USERNAME = process.env.WEBSHARE_USERNAME || "yezgjmxe";
-const WEBSHARE_PASSWORD = process.env.WEBSHARE_PASSWORD || "5my9gmltj4r5";
+const WEBSHARE_USERNAME = process.env.WEBSHARE_USERNAME || "";
+const WEBSHARE_PASSWORD = process.env.WEBSHARE_PASSWORD || "";
 const WEBSHARE_HOST = process.env.WEBSHARE_HOST || "p.webshare.io";
 const WEBSHARE_PORT = parseInt(process.env.WEBSHARE_PORT || "80", 10);
 const ENABLE_SERP_PROXY = String(process.env.ENABLE_SERP_PROXY || "true").toLowerCase() === "true";
@@ -223,6 +224,7 @@ async function scrape(req, browser) {
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
+const requireToken = requireInternalToken(() => INTERNAL_WORKER_TOKEN);
 
 app.get("/health", (_req, res) =>
   res.json({
@@ -232,19 +234,32 @@ app.get("/health", (_req, res) =>
     activeOperations,
     operationsSinceRestart,
     browserRunning: Boolean(browserPromise),
+    // Non-reversible fingerprint so callers' secrets can be compared without revealing them.
+    tokenFp: INTERNAL_WORKER_TOKEN
+      ? require("crypto").createHash("sha256").update(INTERNAL_WORKER_TOKEN).digest("hex").slice(0, 8)
+      : null,
   }),
 );
 app.get("/", (_req, res) => res.json({ ok: true, service: "playwright-stealth" }));
 
-app.post("/scrape", async (req, res) => {
+// Auth: INTERNAL_WORKER_TOKEN, sent by firecrawl-api (PLAYWRIGHT_MICROSERVICE_TOKEN)
+// and by Supabase stealthEndpoint() (FIRECRAWL_SELF_STEALTH_TOKEN) as a Bearer header.
+app.post("/scrape", requireToken, async (req, res) => {
   try {
     const body = req.body || {};
+    if (typeof body.url === "string") {
+      const refused = await checkPublicUrl(body.url);
+      if (refused) {
+        return res.status(400).json({ content: "", pageStatusCode: null, pageError: refused });
+      }
+    }
     const result =
       !body.url || typeof body.url !== "string"
         ? await scrape(body, null)
         : await withBrowser((browser) => scrape(body, browser));
     res.json(result);
   } catch (err) {
+    console.error(`[playwright-stealth] /scrape failed: ${err && err.message ? err.message : err}`);
     res.status(500).json({
       content: "",
       pageStatusCode: null,
@@ -293,7 +308,7 @@ async function createSerpContext(browser) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   
-  if (ENABLE_SERP_PROXY) {
+  if (ENABLE_SERP_PROXY && WEBSHARE_USERNAME) {
     // Authenticate with Webshare proxy for this context
     await page.authenticate({
       username: WEBSHARE_USERNAME,
@@ -434,16 +449,12 @@ async function runPool(items, size, fn) {
   return out;
 }
 
-app.post("/linkedin/search", async (req, res) => {
+app.post("/linkedin/search", requireToken, async (req, res) => {
   const t0 = Date.now();
   let browser = null;
   let acquired = false;
   try {
     const body = req.body || {};
-    const token = body.internalToken || req.headers["x-internal-token"] || "";
-    if (!INTERNAL_WORKER_TOKEN || token !== INTERNAL_WORKER_TOKEN) {
-      return res.status(401).json({ error: "unauthorized" });
-    }
     const keyword = typeof body.keyword === "string" ? body.keyword.trim() : "";
     if (!keyword || keyword.length < 2 || keyword.length > 120) {
       return res.status(400).json({ error: "keyword required (2-120 chars)" });
@@ -564,12 +575,6 @@ app.post("/linkedin/search", async (req, res) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  // eslint-disable-next-line no-console
-  console.log(
-    `[playwright-stealth] listening on :${PORT} (BLOCK_MEDIA=${BLOCK_MEDIA}, PROXY=${PROXY_SERVER ? "on" : "off"}, ENABLE_GOOGLE_SERP=${ENABLE_GOOGLE_SERP}, SERP_PROXY=${ENABLE_SERP_PROXY ? "webshare" : "none"})`,
-  );
-});
 
 async function shutdown() {
   clearIdleTimer();
@@ -579,6 +584,16 @@ async function shutdown() {
     process.exit(0);
   }
 }
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
 
+module.exports = { app };
+
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => {
+    // eslint-disable-next-line no-console
+    console.log(
+      `[playwright-stealth] listening on :${PORT} (BLOCK_MEDIA=${BLOCK_MEDIA}, PROXY=${PROXY_SERVER ? "on" : "off"}, ENABLE_GOOGLE_SERP=${ENABLE_GOOGLE_SERP}, SERP_PROXY=${ENABLE_SERP_PROXY ? "webshare" : "none"})`,
+    );
+  });
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
