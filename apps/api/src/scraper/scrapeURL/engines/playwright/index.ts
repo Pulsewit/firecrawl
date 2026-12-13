@@ -13,6 +13,9 @@ export async function scrapeURLWithPlaywright(
     url: config.PLAYWRIGHT_MICROSERVICE_URL!,
     headers: {
       "Content-Type": "application/json",
+      ...(config.PLAYWRIGHT_MICROSERVICE_TOKEN
+        ? { Authorization: `Bearer ${config.PLAYWRIGHT_MICROSERVICE_TOKEN}` }
+        : {}),
     },
     body: {
       url: meta.rewrittenUrl ?? meta.url,

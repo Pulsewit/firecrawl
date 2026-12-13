@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y \
     wget \
     libxshmfence1 \
     libglu1-mesa \
+    tini \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
@@ -34,4 +35,10 @@ ENV PORT=${PORT}
 
 EXPOSE ${PORT}
 
-CMD [ "npm", "start" ]
+# tini as PID 1 reaps the helper processes Chrome leaves behind when a browser
+# is closed or crashes. Without it they pile up as zombies until the container
+# hits its process limit and Chrome can no longer start (posix_spawn EAGAIN).
+# On Railway the service start command replaces ENTRYPOINT, so it must be
+# "/usr/bin/tini -- node server.js" there too.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "server.js"]

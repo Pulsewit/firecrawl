@@ -80,9 +80,18 @@ export async function robustFetch<
     abort,
   };
 
-  // omit pdf file content from logs
+  // omit pdf file content and credentials from logs
   const logParams = {
     ...params,
+    headers: headers
+      ? Object.fromEntries(
+          Object.entries(headers).map(([k, v]) =>
+            /^(authorization|x-internal-token|x-api-key)$/i.test(k)
+              ? [k, "[REDACTED]"]
+              : [k, v],
+          ),
+        )
+      : headers,
     body: body?.input
       ? {
           ...body,
